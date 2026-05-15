@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BMI 智能健康計算系統 - 附紀錄功能</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700&display=swap');
+        
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #f8fafc;
+        }
+
+        .glass-card {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border-radius: 1.5rem;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
+        }
+
+        .gradient-bg {
+            background: linear-gradient(135deg, #6366f1 0%, #a855f7 100%);
+        }
+
+        .gauge-container {
+            position: relative;
+            height: 12px;
+            background: #e2e8f0;
+            border-radius: 6px;
+            overflow: hidden;
+        }
+
+        .gauge-segment {
+            height: 100%;
+            float: left;
+        }
+
+        .marker {
+            transition: left 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        input::-webkit-outer-spin-button,
+        input::-webkit-inner-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+
+        /* 滾動條樣式 */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #e2e8f0;
+            border-radius: 10px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #cbd5e1;
+        }
+    </style>
+</head>
+<body class="min-h-screen py-12 px-4 md:px-8 flex flex-col items-center">
+
+    <!-- 確認清空的自訂 Modal -->
+    <div id="confirm-modal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+        <div class="bg-white rounded-xl p-6 max-w-sm w-full mx-4">
+            <h3 class="text-lg font-bold text-gray-800 mb-2">確認清空</h3>
+            <p class="text-gray-600 mb-6">您確定要清空所有雲端歷史紀錄嗎？此動作無法復原。</p>
+            <div class="flex justify-end space-x-3">
+                <button onclick="closeConfirmModal()" class="px-4 py-2 text-gray-500 hover:bg-gray-100 rounded-lg transition">取消</button>
+                <button onclick="executeClearHistory()" class="px-4 py-2 bg-red-500 text-white hover:bg-red-600 rounded-lg transition">確定清空</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="max-w-6xl w-full">
+        <!-- 登入與用戶資訊區塊 -->
+        <div class="flex justify-between items-center mb-6 glass-card p-4 px-6 border border-gray-100">
+            <div class="text-gray-600 font-medium">
+                <i class="fas fa-cloud text-indigo-500 mr-2"></i>雲端同步功能
+            </div>
+            <div id="auth-section" class="flex items-center">
+                <!-- 預設顯示載入中或登入按鈕 -->
+                <button id="login-btn" onclick="loginWithGoogle()" class="bg-white text-indigo-600 px-5 py-2 rounded-lg shadow-sm font-medium hover:bg-gray-50 transition border border-gray-200">
+                    <i class="fab fa-google mr-2"></i>Google 登入
+                </button>
+                <div id="user-profile" class="hidden flex items-center space-x-4">
+                    <img id="user-avatar" src="" class="w-9 h-9 rounded-full border-2 border-white shadow-sm">
+                    <span id="user-name" class="font-medium text-sm text-gray-700">使用者</span>
+                    <button onclick="logoutUser()" class="text-sm text-gray-400 hover:text-red-500 transition">
+                        登出 <i class="fas fa-sign-out-alt ml-1"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 上方計算區 -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+            
+            <!-- 輸入區域 -->
+            <div class="glass-card p-8 border border-gray-100">
+                <div class="flex items-center justify-between mb-8">
+                    <div class="flex items-center space-x-3">
+                        <div class="p-3 gradient-bg rounded-lg text-white">
+                            <i class="fas fa-heartbeat text-2xl"></i>
+                        </div>
+                        <h1 class="text-2xl font-bold text-gray-800">BMI 智能計算</h1>
+                    </div>
+                </div>
+
+                <!-- 單位切換 -->
+                <div class="flex justify-center mb-6">
+                    <div class="bg-gray-100 p-1 rounded-xl inline-flex w-full sm:w-auto">
+                        <button id="btn-metric" onclick="setUnit('metric')" class="flex-1 sm:flex-none px-6 py-2 rounded-lg font-medium text-sm transition-all shadow-sm bg-white text-indigo-600">公制 (cm/kg)</button>
+                        <button id="btn-imperial" onclick="setUnit('imperial')" class="flex-1 sm:flex-none px-6 py-2 rounded-lg font-medium text-sm transition-all text-gray-500 hover:text-gray-700">英制 (in/lb)</button>
+                    </div>
+                </div>
+
+                <div class="space-y-6">
+                    <div class="grid grid-cols-2 gap-4">
+                        <div class="relative">
+                            <label id="label-height" class="block text-sm font-medium text-gray-600 mb-2">身高 (cm)</label>
+                            <input type="number" id="height" placeholder="175" 
+                                class="w-full px-4 py-3 rounded-xl border border-gray-200 focus:ring-2 focus:ring-indigo-500 outline-none transition text-lg">
+                        </div>
+                        <div class="relative">
+                            <label id="label-weight" class="block text-sm font-medium text-gray-600 mb-2">體重 (kg)</label>
+                            <input type="number" id="weight" placeholder="70" 
+                                class="w-full px-4 py-3 rounded-xl border border-gray-200 focus:ring-2 focus:ring-indigo-500 outline-none transition text-lg">
+                        </div>
+                    </div>
+
+                    <button onclick="calculateBMI()" 
+                        class="w-full gradient-bg text-white font-bold py-4 rounded-xl shadow-lg hover:opacity-90 transform hover:-translate-y-0.5 transition active:scale-95 text-lg">
+                        計算並記錄
+                    </button>
+
+                    <div id="error-msg" class="hidden text-red-500 text-sm text-center mt-2 font-medium bg-red-50 p-2 rounded-lg"></div>
+                </div>
+
+                <div class="mt-8 pt-6 border-t border-gray-100 grid grid-cols-4 gap-2 text-[10px] text-center font-bold">
+                    <div class="text-blue-500">過輕<br><18.5</div>
+                    <div class="text-green-500">正常<br>18.5-24</div>
+                    <div class="text-orange-500">過重<br>24-27</div>
+                    <div class="text-red-500">肥胖<br>>27</div>
+                </div>
+            </div>
+
+            <!-- 結果顯示區域 -->
+            <div id="result-card" class="glass-card p-8 flex flex-col justify-between opacity-50 transition-all duration-500">
+                <div class="text-center">
+                    <h2 class="text-lg font-medium text-gray-500">您的身體質量指數</h2>
+                    <div class="my-4">
+                        <span id="bmi-value" class="text-7xl font-black text-gray-800 tracking-tighter">--</span>
+                        <span class="text-xl text-gray-400 font-medium ml-1">kg/m²</span>
+                    </div>
+                    <div id="bmi-status-tag" class="inline-block px-8 py-2 rounded-full text-white font-bold bg-gray-400 mb-4 shadow-sm">
+                        等待數據
+                    </div>
+                </div>
+
+                <div class="my-4 px-2">
+                    <div class="gauge-container mb-2">
+                        <div class="gauge-segment bg-blue-400" style="width: 25%"></div>
+                        <div class="gauge-segment bg-green-400" style="width: 25%"></div>
+                        <div class="gauge-segment bg-orange-400" style="width: 20%"></div>
+                        <div class="gauge-segment bg-red-400" style="width: 30%"></div>
+                        <div id="bmi-marker" class="marker absolute top-0 w-1.5 h-full bg-gray-900 border border-white shadow-xl transform -translate-x-1/2" style="left: 0%"></div>
+                    </div>
+                </div>
+
+                <div id="advice-box" class="bg-gray-50 rounded-2xl p-5 border border-gray-100">
+                    <p id="advice-text" class="text-gray-500 text-sm leading-relaxed text-center">
+                        請輸入資料進行健康分析。
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <!-- 歷史紀錄區域 -->
+        <div class="glass-card p-8 border border-gray-100 overflow-hidden">
+            <div class="flex items-center justify-between mb-6">
+                <div class="flex items-center space-x-3">
+                    <div class="p-2 bg-indigo-100 text-indigo-600 rounded-lg">
+                        <i class="fas fa-history text-xl"></i>
+                    </div>
+                    <h2 class="text-xl font-bold text-gray-800">歷史紀錄追蹤</h2>
+                </div>
+                <button onclick="clearHistory()" class="text-sm text-red-500 hover:text-red-700 font-medium transition">
+                    <i class="fas fa-trash-alt mr-1"></i> 清空紀錄
+                </button>
+            </div>
+
+            <div class="overflow-x-auto custom-scrollbar" style="max-height: 400px; overflow-y: auto;">
+                <table class="w-full text-left">
+                    <thead class="sticky top-0 bg-white border-b border-gray-100 text-gray-400 text-xs uppercase tracking-wider">
+                        <tr>
+                            <th class="py-4 px-4">計算日期</th>
+                            <th class="py-4 px-4">身高/體重</th>
+                            <th class="py-4 px-4">BMI 數值</th>
+                            <th class="py-4 px-4">健康狀態</th>
+                            <th class="py-4 px-4 text-right">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody id="history-list" class="divide-y divide-gray-50">
+                    <!-- 紀錄會動態插入這裡 -->
+                </tbody>
+            </table>
+            <div id="empty-history" class="py-20 text-center text-gray-400">
+                <i class="fas fa-folder-open text-4xl mb-3 block opacity-20"></i>
+                <span id="empty-text">載入中...</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInWithPopup, GoogleAuthProvider, onAuthStateChanged, signOut, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, collection, addDoc, onSnapshot, deleteDoc, doc, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // 使用您提供的 Firebase 專案設定
+    const userConfig = {
+        apiKey: "AIzaSyBSL4bkQVkXcvxnrPZ6zut5cpVJ0xn_0J0",
+        authDomain: "bmi0-d24ce.firebaseapp.com",
+        projectId: "bmi0-d24ce",
+        storageBucket: "bmi0-d24ce.firebasestorage.app",
+        messagingSenderId: "816041330893",
+        appId: "1:816041330893:web:33ba6827d6975724198184"
+    };
+
+    // 系統環境變數相容 (支援本地與系統預覽)
+    const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : userConfig;
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const appIdStr = typeof __app_id !== 'undefined' ? __app_id : 'bmi0-d24ce';
+
+    let currentUser = null;
+    let unsubscribeSnapshot = null;
+    let currentUnit = 'metric';
+
+    // 綁定全域函數供 HTML 使用
+    window.setUnit = setUnit;
+    window.calculateBMI = calculateBMI;
+    window.deleteRecord = deleteRecord;
+    window.clearHistory = clearHistory;
+    window.loginWithGoogle = loginWithGoogle;
+    window.logoutUser = logoutUser;
+    window.closeConfirmModal = () => document.getElementById('confirm-modal').classList.add('hidden');
+    window.executeClearHistory = executeClearHistory;
+
+    // 初始化驗證狀態
+    const initAuth = async () => {
+        try {
+            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                await signInWithCustomToken(auth, __initial_auth_token);
+            }
+        } catch (e) {
+            console.error(e);
+        }
+
+        onAuthStateChanged(auth, (user) => {
+            currentUser = user;
+            const loginBtn = document.getElementById('login-btn');
+            const userProfile = document.getElementById('user-profile');
+            
+            if (user && !user.isAnonymous) {
+                // 已登入 Google
+                loginBtn.classList.add('hidden');
+                userProfile.classList.remove('hidden');
+                document.getElementById('user-avatar').src = user.photoURL || 'https://via.placeholder.com/150';
+                document.getElementById('user-name').innerText = user.displayName || '使用者';
+                document.getElementById('empty-text').innerText = "目前尚無歷史紀錄";
+                loadFirestoreHistory();
+            } else {
+                // 未登入
+                loginBtn.classList.remove('hidden');
+                userProfile.classList.add('hidden');
+                document.getElementById('empty-text').innerText = "請先登入 Google 帳號以檢視與儲存雲端紀錄";
+                document.getElementById('history-list').innerHTML = ''; // 清空畫面
+                document.getElementById('empty-history').classList.remove('hidden');
+                if (unsubscribeSnapshot) {
+                    unsubscribeSnapshot();
+                    unsubscribeSnapshot = null;
+                }
+            }
+        });
+    };
+    initAuth();
+
+    async function loginWithGoogle() {
+        const provider = new GoogleAuthProvider();
+        try {
+            await signInWithPopup(auth, provider);
+        } catch (error) {
+            console.error("登入失敗:", error);
+        }
+    }
+
+    async function logoutUser() {
+        try {
+            await signOut(auth);
+        } catch (error) {
+            console.error("登出失敗:", error);
+        }
+    }
+
+    // 取得使用者的資料庫路徑參考
+    function getCollectionRef() {
+        return collection(db, 'artifacts', appIdStr, 'users', currentUser.uid, 'bmi_history');
+    }
+
+    // 監聽並加載 Firestore 雲端資料
+    function loadFirestoreHistory() {
+        if (!currentUser) return;
+        
+        const list = document.getElementById('history-list');
+        const emptyHint = document.getElementById('empty-history');
+        
+        unsubscribeSnapshot = onSnapshot(getCollectionRef(), (snapshot) => {
+            if (snapshot.empty) {
+                list.innerHTML = '';
+                emptyHint.classList.remove('hidden');
+                return;
+            }
+
+            emptyHint.classList.add('hidden');
+            
+            // 將文件轉換為陣列，並在本地端透過時間戳記排序
+            let records = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            records.sort((a, b) => b.timestamp - a.timestamp);
+            
+            list.innerHTML = records.map(item => {
+                const hUnit = item.unit === 'imperial' ? 'in' : 'cm';
+                const wUnit = item.unit === 'imperial' ? 'lb' : 'kg';
+                return `
+                <tr class="hover:bg-gray-50 transition-colors">
+                    <td class="py-4 px-4 text-sm text-gray-500">${item.date}</td>
+                    <td class="py-4 px-4">
+                        <span class="font-medium text-gray-700">${item.height}${hUnit}</span>
+                        <span class="text-gray-300 mx-1">/</span>
+                        <span class="font-medium text-gray-700">${item.weight}${wUnit}</span>
+                    </td>
+                    <td class="py-4 px-4 font-bold text-gray-800">${item.bmi}</td>
+                    <td class="py-4 px-4">
+                        <span class="px-2 py-1 rounded-md text-[10px] text-white font-bold ${item.color}">${item.status}</span>
+                    </td>
+                    <td class="py-4 px-4 text-right">
+                        <button onclick="deleteRecord('${item.id}')" class="text-gray-300 hover:text-red-500 transition">
+                            <i class="fas fa-times-circle"></i>
+                        </button>
+                    </td>
+                </tr>
+                `;
+            }).join('');
+        }, (error) => {
+            console.error("讀取歷史紀錄發生錯誤:", error);
+        });
+    }
+
+    function setUnit(unit) {
+        currentUnit = unit;
+        const btnMetric = document.getElementById('btn-metric');
+        const btnImperial = document.getElementById('btn-imperial');
+        const labelHeight = document.getElementById('label-height');
+        const labelWeight = document.getElementById('label-weight');
+        const inputHeight = document.getElementById('height');
+        const inputWeight = document.getElementById('weight');
+        const errorMsg = document.getElementById('error-msg');
+
+        errorMsg.classList.add('hidden');
+        inputHeight.value = '';
+        inputWeight.value = '';
+
+        const activeClass = "flex-1 sm:flex-none px-6 py-2 rounded-lg font-medium text-sm transition-all shadow-sm bg-white text-indigo-600";
+        const inactiveClass = "flex-1 sm:flex-none px-6 py-2 rounded-lg font-medium text-sm transition-all text-gray-500 hover:text-gray-700";
+
+        if (unit === 'metric') {
+            btnMetric.className = activeClass;
+            btnImperial.className = inactiveClass;
+            labelHeight.innerText = '身高 (cm)';
+            labelWeight.innerText = '體重 (kg)';
+            inputHeight.placeholder = "175";
+            inputWeight.placeholder = "70";
+        } else {
+            btnImperial.className = activeClass;
+            btnMetric.className = inactiveClass;
+            labelHeight.innerText = '身高 (in)';
+            labelWeight.innerText = '體重 (lb)';
+            inputHeight.placeholder = "69";
+            inputWeight.placeholder = "154";
+        }
+    }
+
+    async function calculateBMI() {
+        const hInput = document.getElementById('height');
+        const wInput = document.getElementById('weight');
+        const errorMsg = document.getElementById('error-msg');
+        const resultCard = document.getElementById('result-card');
+        
+        const hVal = parseFloat(hInput.value);
+        const wVal = parseFloat(wInput.value);
+
+        if (!hVal || !wVal || hVal <= 0 || wVal <= 0) {
+            errorMsg.innerText = '請輸入正確的數值！';
+            errorMsg.classList.remove('hidden');
+            return;
+        }
+
+        errorMsg.classList.add('hidden');
+        resultCard.classList.remove('opacity-50');
+
+        let bmiNum = 0;
+        if (currentUnit === 'metric') {
+            const height = hVal / 100;
+            bmiNum = parseFloat((wVal / (height * height)).toFixed(1));
+        } else {
+            bmiNum = parseFloat(((wVal / (hVal * hVal)) * 703).toFixed(1));
+        }
+        
+        let status = '';
+        let colorClass = '';
+        let advice = '';
+
+        if (bmiNum < 18.5) {
+            status = '過輕';
+            colorClass = 'bg-blue-500';
+            advice = '體重偏輕，建議均衡攝取營養。';
+        } else if (bmiNum < 24) {
+            status = '正常';
+            colorClass = 'bg-green-500';
+            advice = '體態非常健康，請繼續保持！';
+        } else if (bmiNum < 27) {
+            status = '過重';
+            colorClass = 'bg-orange-500';
+            advice = '稍微偏重，建議增加運動量。';
+        } else {
+            status = '肥胖';
+            colorClass = 'bg-red-500';
+            advice = '數值偏高，建議諮詢專業醫護人員。';
+        }
+
+        document.getElementById('bmi-value').innerText = bmiNum;
+        const tag = document.getElementById('bmi-status-tag');
+        tag.innerText = status;
+        tag.className = `inline-block px-8 py-2 rounded-full text-white font-bold mb-4 shadow-sm ${colorClass}`;
+        document.getElementById('advice-text').innerText = advice;
+
+        let markerPos = ((bmiNum - 15) / (40 - 15)) * 100;
+        document.getElementById('bmi-marker').style.left = `${Math.max(0, Math.min(100, markerPos))}%`;
+
+        // 將紀錄寫入 Firestore
+        if (currentUser && !currentUser.isAnonymous) {
+            try {
+                const record = {
+                    timestamp: Date.now(),
+                    date: new Date().toLocaleString('zh-TW', { hour12: false }),
+                    height: hVal,
+                    weight: wVal,
+                    bmi: bmiNum,
+                    status: status,
+                    color: colorClass,
+                    unit: currentUnit
+                };
+                await addDoc(getCollectionRef(), record);
+            } catch (e) {
+                console.error("儲存雲端紀錄失敗:", e);
+            }
+        } else {
+            // 提示使用者登入
+            const toast = document.createElement('div');
+            toast.className = 'fixed bottom-5 right-5 bg-indigo-600 text-white px-6 py-3 rounded-lg shadow-lg transform transition-all duration-300 z-50';
+            toast.innerText = '💡 提示：登入 Google 帳號即可自動雲端儲存歷史紀錄！';
+            document.body.appendChild(toast);
+            setTimeout(() => toast.remove(), 4000);
+        }
+    }
+
+    async function deleteRecord(id) {
+        if (!currentUser) return;
+        try {
+            await deleteDoc(doc(db, 'artifacts', appIdStr, 'users', currentUser.uid, 'bmi_history', id));
+        } catch (e) {
+            console.error("刪除失敗:", e);
+        }
+    }
+
+    function clearHistory() {
+        if (!currentUser || currentUser.isAnonymous) return;
+        document.getElementById('confirm-modal').classList.remove('hidden');
+    }
+
+    async function executeClearHistory() {
+        window.closeConfirmModal();
+        try {
+            const colRef = getCollectionRef();
+            const snapshot = await getDocs(colRef);
+            // 批次刪除該使用者所有的文件
+            snapshot.forEach((docSnap) => {
+                deleteDoc(docSnap.ref);
+            });
+        } catch (e) {
+            console.error("清空失敗:", e);
+        }
+    }
+
+    document.addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') calculateBMI();
+    });
+</script>
+</body>
+</html>
